@@ -1,41 +1,19 @@
-name: Docker-based Python CI
+name: CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
 
 jobs:
-  docker-build:
+  test:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v2
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Cache Docker layers
-        uses: actions/cache@v3
-        with:
-          path: /tmp/.buildx-cache
-          key: ${{ runner.os }}-buildx-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-buildx-
-
-      - name: Build Docker image for CI
-        run: |
-          docker build \
-            --build-arg TARGET=ci \
-            --file Dockerfile \
-            --target ci \
-            --tag dia-llm-ci \
-            .
-
-      - name: Run container and verify setup
-        run: |
-          docker run --rm dia-llm-ci python3 -c "print('Docker CI is working')"
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # The CPU build of torch: the tests need no GPU, and the CUDA one weighs gigabytes.
+      - run: uv venv --python 3.12
+      - run: uv pip install --torch-backend cpu --group dev -e .
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync pytest

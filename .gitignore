@@ -46,3 +46,9 @@ coverage.xml
 
 # VS Code settings
 .vscode/
+
+# DiaLLM: private chats, trained adapters and exports never go to git
+workspace/
+.venv/
+.ruff_cache/
+.pytest_cache/
