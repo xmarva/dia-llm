@@ -1,66 +1,74 @@
-# DiaLLM 
+# DiaLLM
 
-Language model fine-tuning for custom dialog dataset and deploy it as a chat interface using Gradio.
+A studio that teaches a small language model to talk like someone you know. Upload a chat, choose whose voice the model should learn, and watch its replies change as it trains. Then chat with it and compare the answers before and after.
 
-## Technical Details
+Everything runs on your computer: on Apple Silicon, on NVIDIA or, more slowly, on the CPU. Your dialogues are never sent anywhere. You only need the internet to download the base model once, and DailyDialog if you use it.
 
-* Base model: EleutherAI/pythia-160m (for single RTX 3090)
-* Dataset: roskoN/dailydialog with custom configuration
-* Evaluation metrics: BLEU, ROUGE, and Perplexity
-* Interface: Gradio chat interface
+![Training: the model's replies change from step to step](docs/training.jpg)
 
-## Setup and Usage
+## Quick start
 
-### 1. Install Dependencies
+You need [uv](https://docs.astral.sh/uv/).
 
 ```bash
-pip install -r requirements.txt
+uv run dia
 ```
 
-### 2. Train the Model
+The studio opens at http://localhost:7860.
+
+## What you can upload
+
+| Source | How to get it |
+|---|---|
+| Telegram | Telegram Desktop, chat menu, “Export chat history”, no media, JSON format |
+| WhatsApp | “Export chat”, “Without media”; both the zip and the txt work |
+| JSONL, JSON | `messages`, `conversations`, `utterances`, or `prompt` / `response` pairs |
+| CSV, TSV | two columns: question and answer |
+| Plain text | `Name: message` on each line, an empty line between dialogues |
+| DailyDialog | a button in the studio: 10,000 everyday conversations in English, CC BY-NC-SA 4.0 license |
+
+A chat is split into dialogues at pauses longer than three hours. Forwarded Telegram messages are skipped, because they are someone else's words. Phone numbers, emails, card numbers and links are replaced with labels by default. Names and addresses stay in the text, and a model can memorize and repeat what it has read, so do not publish a model trained on private chats.
+
+You need at least 10 dialogues. A few hundred give a noticeable result.
+
+## Which model to choose
+
+| Model | Download | Language |
+|---|---|---|
+| Pythia 160M | 375 MB | English |
+| SmolLM2 360M | 724 MB | English |
+| Qwen 2.5 0.5B | 988 MB | English, Russian and many others |
+
+You can also enter any other text model from Hugging Face. These are small models: they pick up the manner and length of replies, but do not trust them on facts.
+
+## Without a browser
 
 ```bash
-python -m train.train
+uv run dia train result.json --persona "Anna" --model Qwen/Qwen2.5-0.5B-Instruct
+uv run dia runs
+uv run dia chat ID
+uv run dia export ID
+uv run dia push ID user/model --space
 ```
 
-This will fine-tune the model on dialog data and save the trained model to `./output/final_model`.
+`export` writes a regular transformers model and a ready-to-run Gradio app to `workspace/exports`. `push` uploads them to Hugging Face, private by default. It needs `hf auth login` or the `HF_TOKEN` variable.
 
-### 3. Evaluate the Model
+## How it works
+
+* `dia/dialogs.py` reads chat exports and masks private data.
+* `dia/formatting.py` turns a dialogue into tokens. Training and chatting share this code, so their formats cannot drift apart. The loss is computed on replies only.
+* `dia/training.py` fine-tunes a LoRA adapter with a plain training loop. Whole dialogues go into one of three parts: the model learns from the first, the second picks the best step, and the third gives the final numbers.
+* `dia/engine.py` loads models and generates replies. On Apple GPUs it uses plain attention instead of the accelerated kind, because accelerated attention in PyTorch 2.16 computes wrong gradients for Pythia.
+* `dia/metrics.py` computes perplexity, BLEU and ROUGE-L, for non-Latin scripts too.
+* `dia/server.py` and `dia/web` are the studio itself. It listens on localhost only.
+
+Datasets, trained models and exports live in the `workspace` folder, which git ignores.
+
+## Development
 
 ```bash
-python -m train.evaluate
+uv run pytest
+uv run ruff check .
 ```
 
-This will evaluate the model on test data and report metrics like BLEU, ROUGE, and perplexity.
-
-### 4. Run the Local Gradio Interface
-
-```bash
-python main.py
-```
-
-This will start a local Gradio interface where you can chat with your model.
-
-### 5. Deploy to Hugging Face
-
-Set your Hugging Face token as an environment variable:
-
-```bash
-export HF_TOKEN="your_hugging_face_token"
-```
-
-Then run the deployment script:
-
-```bash
-python -m gradio.deploy
-```
-
-This will:
-1. Push your model to the Hugging Face Hub
-2. Create a Gradio Space with your chat interface
-
-## Customization
-
-* To use a different base model, change `MODEL_NAME` in `train/train.py`
-* To use a different dataset, modify `DATASET_NAME` and `DATASET_CONFIG` in `train/train.py`
-* To adjust hyperparameters, modify the constants at the top of each file
+The tests need neither a network nor a GPU: they train a tiny model built on the spot.
